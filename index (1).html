@@ -1,0 +1,108 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Escáner de rótulos</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#14181f;--mu:#667085;--bd:#e2e5ea;--ac:#0b6b4f;--acx:#fff;--wr:#d92d20}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#1a2028;--tx:#eef1f5;--mu:#98a2b3;--bd:#2b3340;--ac:#3ecf9a;--acx:#06221a;--wr:#f97066}}
+*{box-sizing:border-box}body{margin:0;padding:14px 16px 40px;background:var(--bg);color:var(--tx);font:15px/1.35 system-ui,sans-serif}
+h1{font-size:19px;margin:0 0 2px}.mu{color:var(--mu);font-size:12.5px}
+button{font:inherit}.p{width:100%;padding:14px;border:0;border-radius:12px;background:var(--ac);color:var(--acx);font-size:17px;font-weight:800;margin-top:10px}
+.s{width:100%;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font-weight:600;margin-top:8px}
+video{width:100%;max-height:46vh;object-fit:cover;border-radius:12px;background:#000;margin-top:10px;display:none}
+#st{margin-top:8px;padding:10px;border-radius:10px;background:var(--card);border:1px solid var(--bd);font-size:14px}
+.it{border:1px solid var(--bd);border-radius:12px;background:var(--card);margin-top:8px;padding:10px}.it.ok{border-color:var(--ac)}.it.bad{border-color:var(--wr)}
+.it b{display:block;font-size:14px}.v{font-weight:800;margin-top:4px}.ok .v{color:var(--ac)}.bad .v{color:var(--wr)}.it small{display:block;color:var(--mu);margin-top:2px}
+.sum{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}.sum span{padding:6px 10px;border-radius:999px;border:1px solid var(--bd);background:var(--card);font-weight:700;font-size:13px}
+.man{display:flex;gap:8px;margin-top:10px}.man input{flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font-size:16px}.man button{padding:0 16px;border-radius:10px;border:1px solid var(--ac);background:var(--card);color:var(--ac);font-weight:700}
+</style></head><body>
+<h1 id="ttl" style="-webkit-user-select:none;user-select:none">Escáner de rótulos</h1><div class="mu" id="snapd"></div>
+<div class="man" id="kbox"><input type="password" id="kin" autocomplete="off" placeholder="Clave para ver los precios"><button class="s" id="kgo" type="button" style="margin:0;width:auto;padding:10px 14px">Desbloquear</button></div>
+<button class="s" id="klk" type="button" style="display:none">🔒 Bloquear y borrar precios de la memoria</button>
+<button class="p" id="go" type="button">🎥 Iniciar cámara</button>
+<video id="v" playsinline muted autoplay></video>
+<div id="st">Toca "Iniciar cámara" y apunta al rótulo (de frente, con buena luz).</div>
+<div class="man"><input id="mc" inputmode="numeric" placeholder="Código y precio a mano: ej. 19149"><button id="mb" type="button">Ver</button></div>
+<button class="s" id="clr" type="button">Limpiar lista</button>
+<div id="sum" class="sum"></div><div id="out"></div>
+<script>
+let SNAP={},SNAPDATE='';
+const $=i=>document.getElementById(i),fmt0=n=>Math.round(n).toLocaleString('en-US');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+try{localStorage.removeItem('snap');}catch(e){}
+const b64d=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function decEnc(pw){
+  const r=await fetch('precios.json?'+Date.now(),{cache:'no-store'});
+  if(!r.ok)throw new Error('nofile');
+  const o=await r.json();
+  const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64d(o.s),iterations:o.n||600000,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['decrypt']);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64d(o.i)},key,b64d(o.c));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+let REVEAL=false;
+const todayIso=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());};
+function snapMsg(){const n=Object.keys(SNAP).length;$('snapd').textContent=n?'Precios del '+SNAPDATE+' ('+n+' artículos). Solo están en la memoria: al cerrar o recargar la página se borran.':'';$('kbox').style.display=(!n&&REVEAL)?'flex':'none';$('klk').style.display=n?'block':'none';}
+{let _t=0,_n=0;$('ttl').onclick=()=>{clearTimeout(_t);_n++;_t=setTimeout(()=>{_n=0;},2000);if(_n>=5){_n=0;if(!Object.keys(SNAP).length){REVEAL=true;snapMsg();$('kin').focus();}}};}
+function snapLock(){SNAP={};SNAPDATE='';REVEAL=false;try{RES=[];render();}catch(e){}snapMsg();}
+snapMsg();
+$('klk').onclick=()=>{snapLock();$('st').textContent='Precios borrados de la memoria.';};
+async function snapGo(){const pw=$('kin').value;if(!pw)return;$('kgo').disabled=true;$('st').textContent='Descifrando…';
+  try{const j=await decEnc(pw);if(!j||!j.items)throw 0;if(j.iso!==todayIso()){$('kin').value='';$('st').textContent='La lista de precios es del '+(j.date||'otro día')+' y ya venció. Pide que la actualicen.';$('kgo').disabled=false;return;}SNAP=j.items;SNAPDATE=j.date||'';$('kin').value='';REVEAL=false;snapMsg();$('st').textContent='Precios cargados.';}
+  catch(x){$('st').textContent=(x&&x.message==='nofile')?'No se encontró el archivo de precios en el servidor.':'Clave incorrecta.';}
+  $('kgo').disabled=false;}
+$('kgo').onclick=snapGo;$('kin').onkeydown=e=>{if(e.key==='Enter')snapGo();};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&Object.keys(SNAP).length){/* se mantiene mientras la página siga abierta */}});
+const nn=v=>{let t=String(v||'').replace(/[^\d.,]/g,'');if(!t)return null;if(/^\d{1,3}([.,]\d{3})+$/.test(t))t=t.replace(/[.,]/g,'');else t=t.replace(',','.');const x=Number(t);return isFinite(x)?Math.round(x):null;};
+let RES=[];
+function check(c,tipo,pr){
+  const a=SNAP[c];if(!a)return null;
+  const normal=a[1],cur=a[2],disc=cur<normal,expT=disc?'OFERTA':'BOMBAZO',expP=disc?cur:normal;
+  const probs=[];
+  if(tipo&&tipo!==expT)probs.push('Dice '+tipo+' y debe ser '+expT);
+  if(pr==null)probs.push('Precio no leído');else if(pr!==expP)probs.push('Precio ₡'+fmt0(pr)+' y debe ser ₡'+fmt0(expP));
+  return {c,name:a[0],tipo,pr,expT,expP,probs,t:Date.now()};
+}
+function add(r){RES=RES.filter(x=>x.c!==r.c);RES.unshift(r);render();try{navigator.vibrate&&navigator.vibrate(r.probs.length?[120,60,120]:60);}catch(e){}}
+function render(){
+  const ok=RES.filter(x=>!x.probs.length).length,bad=RES.length-ok;
+  $('sum').innerHTML=RES.length?`<span style="color:var(--ac)">✔ ${ok} correctos</span><span style="color:var(--wr)">✖ ${bad} con diferencias</span>`:'';
+  $('out').innerHTML=RES.map(x=>`<div class="it ${x.probs.length?'bad':'ok'}"><b>${esc(x.c)} · ${esc(x.name)}</b><div class="v">${x.probs.length?'✖ '+x.probs.map(esc).join(' · '):'✔ Correcto'}</div><small>Rótulo: ${esc(x.tipo||'sin tipo')} ₡${x.pr!=null?fmt0(x.pr):'?'} · Base: ${x.expT} ₡${fmt0(x.expP)}</small></div>`).join('');
+}
+$('clr').onclick=()=>{RES=[];render();};
+$('mb').onclick=()=>{const m=$('mc').value.trim().split(/\s+/);const c=m[0].replace(/\D/g,'');const pr=m[1]?nn(m[1]):null;const r=SNAP[c]?check(c,null,pr):null;if(r){if(pr==null){r.probs=[];}add(r);}else $('st').textContent='Código '+c+' no está en la base.';$('mc').value='';};
+let W=null,ON=false,BUSY=false,LAST='',HITS=0,STREAM=null;
+function parse(d){
+  let words=d.words;if(!words&&d.blocks){words=[];d.blocks.forEach(b=>b.paragraphs.forEach(p=>p.lines.forEach(l=>l.words.forEach(w=>words.push(w)))));}
+  words=words||[];const txt=(d.text||'').toUpperCase();
+  const tipo=/BOMBAZ/.test(txt)?'BOMBAZO':/OFERT/.test(txt)?'OFERTA':null;
+  let precio=null,h=0;
+  words.forEach(w=>{const t=(w.text||'').replace(/[^\d.,]/g,'');if(/^\d{1,3}([.,]\d{3})+$/.test(t)){const hh=w.bbox.y1-w.bbox.y0;if(hh>h){h=hh;precio=nn(t);}}});
+  let codigo=null;const m=txt.match(/C[OÓ0]D[A-ZÓ.]*\s*[:.]?\s*(\d{4,6})/);if(m)codigo=m[1];
+  if(!codigo){for(const w of words){const t=(w.text||'');if(/^\d{4,6}$/.test(t)&&SNAP[t]){codigo=t;break;}}}
+  return {tipo,precio,codigo};
+}
+function frame(w){const v=$('v');if(!v.videoWidth)return null;const k=Math.min(1,w/v.videoWidth),c=document.createElement('canvas');c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c;}
+async function tick(){
+  if(!ON||!W||BUSY)return;const c=frame(1100);if(!c){setTimeout(tick,500);return;}
+  BUSY=true;
+  try{
+    const {data}=await W.recognize(c);const r=parse(data);
+    if(r.codigo&&SNAP[r.codigo]&&r.precio){
+      const k=r.codigo+'|'+r.precio+'|'+(r.tipo||'');HITS=k===LAST?HITS+1:1;LAST=k;
+      if(HITS>=2){add(check(r.codigo,r.tipo,r.precio));$('st').textContent='Leído: '+r.codigo+'. Apunta al siguiente rótulo.';HITS=0;LAST='';BUSY=false;setTimeout(tick,2500);return;}
+    }else{HITS=0;$('st').textContent='Buscando código y precio en el rótulo…';}
+  }catch(e){}
+  BUSY=false;if(ON)setTimeout(tick,600);
+}
+$('go').onclick=async()=>{
+  if(ON){ON=false;if(STREAM)STREAM.getTracks().forEach(t=>t.stop());$('v').style.display='none';$('go').textContent='🎥 Iniciar cámara';return;}
+  try{STREAM=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}},audio:false});}
+  catch(e){$('st').textContent='No se pudo abrir la cámara. Revisa el permiso del navegador (candado de la barra) y que la página esté abierta en Chrome.';return;}
+  $('v').srcObject=STREAM;$('v').style.display='block';await $('v').play();ON=true;$('go').textContent='⏹ Detener cámara';
+  if(W){tick();return;}
+  $('st').textContent='Cargando lector de texto (necesita internet, unos segundos)…';
+  try{
+    await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s);});
+    W=await Tesseract.createWorker('eng',1,{workerPath:'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int'});
+    $('st').textContent='Listo. Apunta al rótulo.';tick();
+  }catch(e){$('st').textContent='No cargó el lector automático (¿sin internet?). Puedes escribir el código y precio a mano abajo.';}
+};
+</script></body></html>
