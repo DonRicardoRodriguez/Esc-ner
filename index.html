@@ -13,13 +13,13 @@ video{width:100%;max-height:46vh;object-fit:cover;border-radius:12px;background:
 .sum{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}.sum span{padding:6px 10px;border-radius:999px;border:1px solid var(--bd);background:var(--card);font-weight:700;font-size:13px}
 .man{display:flex;gap:8px;margin-top:10px}.man input{flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font-size:16px}.man button{padding:0 16px;border-radius:10px;border:1px solid var(--ac);background:var(--card);color:var(--ac);font-weight:700}
 </style></head><body>
-<h1 id="ttl" style="-webkit-user-select:none;user-select:none">Escáner de rótulos</h1><div class="mu" id="snapd"></div><div class="mu" style="font-size:11px">v4</div>
+<h1 id="ttl" style="-webkit-user-select:none;user-select:none">Escáner de rótulos</h1><div class="mu" id="snapd"></div><div class="mu" style="font-size:11px">v5</div>
 <div class="man" id="kbox"><input type="password" id="kin" autocomplete="off" placeholder="Clave para ver los precios"><button class="s" id="kgo" type="button" style="margin:0;width:auto;padding:10px 14px">Desbloquear</button></div>
 <button class="s" id="klk" type="button" style="display:none">🔒 Bloquear y borrar precios de la memoria</button>
 <button class="p" id="go" type="button">🎥 Iniciar cámara</button>
 <video id="v" playsinline muted autoplay></video>
 <div id="st">Toca "Iniciar cámara" y apunta al rótulo (de frente, con buena luz).</div>
-<div class="mu" id="dbg" style="margin-top:4px;word-break:break-word"></div><button class="s" id="rd" type="button">🔎 Leer ahora y mostrar lo que ve</button>
+<div class="mu" id="dbg" style="margin-top:4px;word-break:break-word"></div><div id="sug"></div><button class="s" id="rd" type="button">🔎 Leer ahora y mostrar lo que ve</button>
 <div class="man"><input id="mc" inputmode="numeric" placeholder="Código y precio a mano: ej. 19149"><button id="mb" type="button">Ver</button></div>
 <button class="s" id="clr" type="button">Limpiar lista</button>
 <div id="sum" class="sum"></div><div id="out"></div>
@@ -53,46 +53,70 @@ $('kgo').onclick=snapGo;$('kin').onkeydown=e=>{if(e.key==='Enter')snapGo();};
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&Object.keys(SNAP).length){/* se mantiene mientras la página siga abierta */}});
 const nn=v=>{let t=String(v||'').replace(/[^\d.,]/g,'');if(!t)return null;if(/^\d{1,3}([.,]\d{3})+$/.test(t))t=t.replace(/[.,]/g,'');else t=t.replace(',','.');const x=Number(t);return isFinite(x)?Math.round(x):null;};
 let RES=[];
-function check(c,tipo,pr){
+function check(c,tipo,pr,hard){
   const a=SNAP[c];if(!a)return null;
   const normal=a[1],cur=a[2],disc=cur<normal,expT=disc?'OFERTA':'BOMBAZO',expP=disc?cur:normal;
   const probs=[];
   if(tipo&&tipo!==expT)probs.push('Dice '+tipo+' y debe ser '+expT);
-  if(pr==null)probs.push('Precio no leído');else if(pr!==expP)probs.push('Precio ₡'+fmt0(pr)+' y debe ser ₡'+fmt0(expP));
-  return {c,name:a[0],tipo,pr,expT,expP,probs,t:Date.now()};
+  let soft=null;
+  if(pr==null)probs.push('Precio no leído');else if(pr!==expP){if(hard)probs.push('Precio ₡'+fmt0(pr)+' y debe ser ₡'+fmt0(expP));else soft='Leí ₡'+fmt0(pr)+' pero la base dice ₡'+fmt0(expP)+'. El lector se equivoca con letra a mano: compara con el rótulo.';}
+  return {c,name:a[0],tipo,pr,expT,expP,probs,soft,t:Date.now()};
 }
 function add(r){RES=RES.filter(x=>x.c!==r.c);RES.unshift(r);render();try{navigator.vibrate&&navigator.vibrate(r.probs.length?[120,60,120]:60);}catch(e){}}
 function render(){
-  const ok=RES.filter(x=>!x.probs.length&&!x.look).length,lk=RES.filter(x=>!x.probs.length&&x.look).length,bad=RES.filter(x=>x.probs.length).length;
+  const ok=RES.filter(x=>!x.probs.length&&!x.look&&!x.soft).length,lk=RES.filter(x=>!x.probs.length&&(x.look||x.soft)).length,bad=RES.filter(x=>x.probs.length).length;
   $('sum').innerHTML=RES.length?`<span style="color:var(--ac)">✔ ${ok} correctos</span>${lk?`<span style="color:#d9a400">👁 ${lk} por verificar</span>`:''}<span style="color:var(--wr)">✖ ${bad} con diferencias</span>`:'';
-  $('out').innerHTML=RES.map(x=>`<div class="it ${x.probs.length?'bad':(x.look?'':'ok')}" ${!x.probs.length&&x.look?'style="border-color:#d9a400"':''}><b>${esc(x.c)} · ${esc(x.name)}</b><div class="v" ${!x.probs.length&&x.look?'style="color:#d9a400"':''}>${x.probs.length?'✖ '+x.probs.map(esc).join(' · '):(x.look?'👁 Verifica a ojo: el rótulo debe decir '+x.expT+' ₡'+fmt0(x.expP):'✔ Correcto')}</div><small>${x.look?'Código leído; el precio no se pudo leer solo. ':''}Rótulo: ${esc(x.tipo||'sin tipo')} ₡${x.pr!=null?fmt0(x.pr):'?'} · Base: ${x.expT} ₡${fmt0(x.expP)}</small></div>`).join('');
+  $('out').innerHTML=RES.map(x=>`<div class="it ${x.probs.length?'bad':((x.look||x.soft)?'':'ok')}" ${!x.probs.length&&(x.look||x.soft)?'style="border-color:#d9a400"':''}><b>${esc(x.c)} · ${esc(x.name)}</b><div class="v" ${!x.probs.length&&(x.look||x.soft)?'style="color:#d9a400"':''}>${x.probs.length?'✖ '+x.probs.map(esc).join(' · '):((x.look||x.soft)?'👁 Verifica a ojo: el rótulo debe decir '+x.expT+' ₡'+fmt0(x.expP):'✔ Correcto')}</div><small>${x.soft?esc(x.soft)+' ':''}${x.look?'Código leído; el precio no se pudo leer solo. ':''}Rótulo: ${esc(x.tipo||'sin tipo')} ₡${x.pr!=null?fmt0(x.pr):'?'} · Base: ${x.expT} ₡${fmt0(x.expP)}</small></div>`).join('');
 }
 $('clr').onclick=()=>{RES=[];render();};
-$('mb').onclick=()=>{const m=$('mc').value.trim().split(/\s+/);const c=m[0].replace(/\D/g,'');const pr=m[1]?nn(m[1]):null;const r=SNAP[c]?check(c,null,pr):null;if(r){if(pr==null){r.probs=[];r.look=true;}add(r);}else $('st').textContent='Código '+c+' no está en la base.';$('mc').value='';};
+$('mb').onclick=()=>{const m=$('mc').value.trim().split(/\s+/);const c=m[0].replace(/\D/g,'');const pr=m[1]?nn(m[1]):null;const r=SNAP[c]?check(c,null,pr,true):null;if(r){if(pr==null){r.probs=[];r.look=true;}add(r);}else $('st').textContent='Código '+c+' no está en la base.';$('mc').value='';};
 let W=null,ON=false,BUSY=false,LAST='',HITS=0,STREAM=null,NREAD=0;
+const CONF={O:'0',Q:'0',D:'0',I:'1',L:'1','|':'1',B:'8',S:'5',Z:'2',G:'6'};
+const normTok=t=>t.toUpperCase().replace(/[^A-Z0-9|]/g,'').split('').map(ch=>CONF[ch]||ch).join('');
+const simDig=(a,b)=>{a=String(a);b=String(b);if(a.length!==b.length)return 0;let k=0;for(let i=0;i<a.length;i++)if(a[i]===b[i])k++;return k/a.length;};
 function parse(d){
   let words=d.words;if(!words&&d.blocks){words=[];d.blocks.forEach(b=>b.paragraphs.forEach(p=>p.lines.forEach(l=>l.words.forEach(w=>words.push(w)))));}
   words=words||[];const txt=(d.text||'').toUpperCase();
   const tipo=/BOMBAZ/.test(txt)?'BOMBAZO':/OFERT/.test(txt)?'OFERTA':null;
-  let codigo=null;const m=txt.match(/C[OÓ0]D[A-ZÓ.]*\s*[:.]?\s*(\d{4,6})/);if(m)codigo=m[1];
-  if(!codigo){for(const w of words){const t=(w.text||'');if(/^\d{4,6}$/.test(t)&&SNAP[t]){codigo=t;break;}}}
-  /* números leídos con separador de miles (precios o cuotas), del más alto al más bajo */
+  let codigo=null;const m=txt.match(/C[O0Q]D[A-Z.]*\s*[:.]?\s*([A-Z0-9|]{4,6})/);if(m){const n=normTok(m[1]);if(SNAP[n])codigo=n;}
+  if(!codigo){for(const w of words){const t=normTok(w.text||'');if(/^\d{4,6}$/.test(t)&&SNAP[t]&&!/^[£¢₡$*]/.test(w.text||'')){codigo=t;break;}}}
   const nums=[];words.forEach(w=>{const t=(w.text||'').replace(/[^\d.,]/g,'');if(/^\d{1,3}([.,]\d{3})+$/.test(t)||/^\d{5,7}$/.test(t)){const v=nn(t);if(v&&String(v)!==codigo)nums.push({v,h:w.bbox?w.bbox.y1-w.bbox.y0:0});}});
   nums.sort((a,b)=>b.h-a.h);
   let precio=null;const a=codigo&&SNAP[codigo];
   if(a){const lo=Math.min(a[1],a[2])*0.5,hi=Math.max(a[1],a[2])*2;const c=nums.find(x=>x.v>=lo&&x.v<=hi);if(c)precio=c.v;}
-  return {tipo,precio,codigo};
+  let cands=[];
+  if(!codigo){
+    const sc={};
+    (d.text||'').split(/\s+/).filter(Boolean).forEach(t=>{
+      if(/^[£¢₡$*]/.test(t)||(/[.,]/.test(t)&&/\d/.test(t)))return;
+      const run=(normTok(t).match(/(\d{3,6})$/)||[])[1];if(!run)return;
+      for(const c in SNAP){let s0=0;if(c===run)s0=10;else if(run.length<c.length&&c.endsWith(run))s0=run.length;if(!s0)continue;
+        const e=Math.max(SNAP[c][1],SNAP[c][2]);let bs=0;nums.forEach(x=>{bs=Math.max(bs,simDig(x.v,SNAP[c][2]),simDig(x.v,e));});
+        const v=s0+bs*3;if(!(c in sc)||v>sc[c])sc[c]=v;}
+    });
+    cands=Object.keys(sc).sort((x,y)=>sc[y]-sc[x]).slice(0,4);
+  }
+  return {tipo,precio,codigo,cands,nums};
 }
-function frame(w){const v=$('v');if(!v.videoWidth)return null;const k=Math.min(1,w/v.videoWidth),c=document.createElement('canvas');c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c;}
+let SUGK='',SUGC=null;
+function showSug(r){
+  const k=(r.cands||[]).join(',');if(k===SUGK)return;SUGK=k;SUGC=r;
+  const el=$('sug');if(!k){el.innerHTML='';return;}
+  el.innerHTML='<div class="mu" style="margin-top:8px">No pude leer el código con seguridad. ¿Es alguno de estos? Toca el correcto:</div>'+r.cands.map(c=>`<button class="s" data-sg="${esc(c)}" type="button" style="text-align:left">${esc(c)} · ${esc(SNAP[c][0])} · ₡${fmt0(SNAP[c][2])}</button>`).join('');
+}
+$('sug').onclick=e=>{const b=e.target.closest('[data-sg]');if(!b||!SUGC)return;const c=b.dataset.sg,a=SNAP[c];
+  const lo=Math.min(a[1],a[2])*0.5,hi=Math.max(a[1],a[2])*2,x=(SUGC.nums||[]).find(y=>y.v>=lo&&y.v<=hi);
+  const rr=check(c,SUGC.tipo,x?x.v:null);if(!x){rr.probs=rr.probs.filter(z=>!/^Precio no leído/.test(z));rr.look=true;}add(rr);$('sug').innerHTML='';SUGK='';};
+function frame(w){const v=$('v');if(!v.videoWidth)return null;const k=Math.min(1,w/v.videoWidth),c=document.createElement('canvas');c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);const g=c.getContext('2d');try{g.filter='grayscale(1) contrast(1.5)';}catch(e){}g.drawImage(v,0,0,c.width,c.height);return c;}
 async function tick(){
-  if(!ON||!W||BUSY)return;const c=frame(1100);if(!c){setTimeout(tick,500);return;}
+  if(!ON||!W||BUSY)return;const c=frame(1500);if(!c){setTimeout(tick,500);return;}
   BUSY=true;
   try{
     const t0=Date.now();const {data}=await W.recognize(c);const r=parse(data);NREAD++;$('dbg').textContent='Lecturas: '+NREAD+' · '+(Date.now()-t0)+' ms · vio: «'+String(data.text||'').replace(/\s+/g,' ').trim().slice(0,90)+'» · código: '+(r.codigo||'—')+' · precio: '+(r.precio||'—')+' · tipo: '+(r.tipo||'—');
     if(r.codigo&&SNAP[r.codigo]){
       const k=r.codigo+'|'+r.precio+'|'+(r.tipo||'');HITS=k===LAST?HITS+1:1;LAST=k;
       if(HITS>=2){const rr=check(r.codigo,r.tipo,r.precio);if(r.precio==null){rr.probs=rr.probs.filter(x=>!/^Precio no leído/.test(x));rr.look=true;}add(rr);$('st').textContent='Leído: '+r.codigo+'. Apunta al siguiente rótulo.';HITS=0;LAST='';BUSY=false;setTimeout(tick,2500);return;}
-    }else{HITS=0;$('st').textContent='Buscando código y precio en el rótulo…';}
+    }else{HITS=0;showSug(r);$('st').textContent=r.cands&&r.cands.length?'Código dudoso: elige abajo el correcto.':'Buscando código y precio en el rótulo…';}
   }catch(e){}
   BUSY=false;if(ON)setTimeout(tick,600);
 }
@@ -102,7 +126,7 @@ $('rd').onclick=async()=>{
   $('dbg').textContent='Leyendo…';const t0=Date.now();
   try{const {data}=await W.recognize(c);const r=parse(data);
     $('dbg').textContent='Leído en '+(Date.now()-t0)+' ms · vio: «'+String(data.text||'').replace(/\s+/g,' ').trim().slice(0,160)+'» · código: '+(r.codigo||'no encontrado')+' · precio: '+(r.precio||'no leído')+' · tipo: '+(r.tipo||'—');
-    if(r.codigo&&SNAP[r.codigo]){const rr=check(r.codigo,r.tipo,r.precio);if(r.precio==null){rr.probs=rr.probs.filter(x=>!/^Precio no leído/.test(x));rr.look=true;}add(rr);}
+    if(r.codigo&&SNAP[r.codigo]){const rr=check(r.codigo,r.tipo,r.precio);if(r.precio==null){rr.probs=rr.probs.filter(x=>!/^Precio no leído/.test(x));rr.look=true;}add(rr);}else{SUGK='';showSug(r);}
   }catch(e){$('dbg').textContent='Error al leer: '+(e&&e.message||e);}
 };
 $('go').onclick=async()=>{
