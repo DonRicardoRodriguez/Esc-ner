@@ -13,12 +13,12 @@ video{width:100%;max-height:46vh;object-fit:cover;border-radius:12px;background:
 .sum{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}.sum span{padding:6px 10px;border-radius:999px;border:1px solid var(--bd);background:var(--card);font-weight:700;font-size:13px}
 .man{display:flex;gap:8px;margin-top:10px}.man input{flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font-size:16px}.man button{padding:0 16px;border-radius:10px;border:1px solid var(--ac);background:var(--card);color:var(--ac);font-weight:700}
 </style></head><body>
-<h1 id="ttl" style="-webkit-user-select:none;user-select:none">Escáner de rótulos</h1><div class="mu" id="snapd"></div><div class="mu" style="font-size:11px">v5</div>
+<h1 id="ttl" style="-webkit-user-select:none;user-select:none">Escáner de rótulos</h1><div class="mu" id="snapd"></div><div class="mu" style="font-size:11px">v6</div>
 <div class="man" id="kbox"><input type="password" id="kin" autocomplete="off" placeholder="Clave para ver los precios"><button class="s" id="kgo" type="button" style="margin:0;width:auto;padding:10px 14px">Desbloquear</button></div>
 <button class="s" id="klk" type="button" style="display:none">🔒 Bloquear y borrar precios de la memoria</button>
 <button class="p" id="go" type="button">🎥 Iniciar cámara</button>
 <video id="v" playsinline muted autoplay></video>
-<div id="st">Toca "Iniciar cámara" y apunta al rótulo (de frente, con buena luz).</div>
+<div id="card"></div><div id="st">Toca "Iniciar cámara" y apunta al rótulo (de frente, con buena luz).</div>
 <div class="mu" id="dbg" style="margin-top:4px;word-break:break-word"></div><div id="sug"></div><button class="s" id="rd" type="button">🔎 Leer ahora y mostrar lo que ve</button>
 <div class="man"><input id="mc" inputmode="numeric" placeholder="Código y precio a mano: ej. 19149"><button id="mb" type="button">Ver</button></div>
 <button class="s" id="clr" type="button">Limpiar lista</button>
@@ -66,10 +66,10 @@ function add(r){RES=RES.filter(x=>x.c!==r.c);RES.unshift(r);render();try{navigat
 function render(){
   const ok=RES.filter(x=>!x.probs.length&&!x.look&&!x.soft).length,lk=RES.filter(x=>!x.probs.length&&(x.look||x.soft)).length,bad=RES.filter(x=>x.probs.length).length;
   $('sum').innerHTML=RES.length?`<span style="color:var(--ac)">✔ ${ok} correctos</span>${lk?`<span style="color:#d9a400">👁 ${lk} por verificar</span>`:''}<span style="color:var(--wr)">✖ ${bad} con diferencias</span>`:'';
-  $('out').innerHTML=RES.map(x=>`<div class="it ${x.probs.length?'bad':((x.look||x.soft)?'':'ok')}" ${!x.probs.length&&(x.look||x.soft)?'style="border-color:#d9a400"':''}><b>${esc(x.c)} · ${esc(x.name)}</b><div class="v" ${!x.probs.length&&(x.look||x.soft)?'style="color:#d9a400"':''}>${x.probs.length?'✖ '+x.probs.map(esc).join(' · '):((x.look||x.soft)?'👁 Verifica a ojo: el rótulo debe decir '+x.expT+' ₡'+fmt0(x.expP):'✔ Correcto')}</div><small>${x.soft?esc(x.soft)+' ':''}${x.look?'Código leído; el precio no se pudo leer solo. ':''}Rótulo: ${esc(x.tipo||'sin tipo')} ₡${x.pr!=null?fmt0(x.pr):'?'} · Base: ${x.expT} ₡${fmt0(x.expP)}</small></div>`).join('');
+  $('out').innerHTML=RES.map(x=>`<div class="it ${x.probs.length?'bad':((x.look||x.soft)?'':'ok')}" ${!x.probs.length&&(x.look||x.soft)?'style="border-color:#d9a400"':''}><b>${esc(x.c)} · ${esc(x.name)}</b><div class="v" ${!x.probs.length&&(x.look||x.soft)?'style="color:#d9a400"':''}>${x.probs.length?'✖ '+x.probs.map(esc).join(' · '):((x.look||x.soft)?'👁 Verifica a ojo: el rótulo debe decir '+x.expT+' ₡'+fmt0(x.expP):'✔ Correcto')}</div><small>${x.man?'Confirmado por ti. ':''}${x.soft?esc(x.soft)+' ':''}${x.look?'Código leído; el precio no se pudo leer solo. ':''}${x.man?'':'Rótulo: '+esc(x.tipo||'sin tipo')+' ₡'+(x.pr!=null?fmt0(x.pr):'?')+' · '}Base: ${x.expT} ₡${fmt0(x.expP)}</small></div>`).join('');
 }
 $('clr').onclick=()=>{RES=[];render();};
-$('mb').onclick=()=>{const m=$('mc').value.trim().split(/\s+/);const c=m[0].replace(/\D/g,'');const pr=m[1]?nn(m[1]):null;const r=SNAP[c]?check(c,null,pr,true):null;if(r){if(pr==null){r.probs=[];r.look=true;}add(r);}else $('st').textContent='Código '+c+' no está en la base.';$('mc').value='';};
+$('mb').onclick=()=>{const m=$('mc').value.trim().split(/\s+/);const c=m[0].replace(/\D/g,'');const pr=m[1]?nn(m[1]):null;const r=SNAP[c]?check(c,null,pr,true):null;if(r&&pr==null){showCard(c,{nums:[]});$('mc').value='';return;}if(r){add(r);}else $('st').textContent='Código '+c+' no está en la base.';$('mc').value='';};
 let W=null,ON=false,BUSY=false,LAST='',HITS=0,STREAM=null,NREAD=0;
 const CONF={O:'0',Q:'0',D:'0',I:'1',L:'1','|':'1',B:'8',S:'5',Z:'2',G:'6'};
 const normTok=t=>t.toUpperCase().replace(/[^A-Z0-9|]/g,'').split('').map(ch=>CONF[ch]||ch).join('');
@@ -98,6 +98,23 @@ function parse(d){
   }
   return {tipo,precio,codigo,cands,nums};
 }
+let CARD=null,IGN={};
+function showCard(c,ctx){
+  const a=SNAP[c];if(!a)return;
+  const normal=a[1],cur=a[2],disc=cur<normal,expT=disc?'OFERTA':'BOMBAZO',expP=disc?cur:normal;
+  const lo=Math.min(normal,cur)*0.5,hi=Math.max(normal,cur)*2,x=((ctx&&ctx.nums)||[]).find(y=>y.v>=lo&&y.v<=hi);
+  CARD={c,tipo:ctx&&ctx.tipo,pr:x?x.v:null};
+  let lee='';if(ctx&&ctx.tipo&&ctx.tipo!==expT)lee+='El lector vio «'+ctx.tipo+'». ';if(x&&x.v!==expP)lee+='El lector leyó ₡'+fmt0(x.v)+' (puede estar mal leído). ';
+  $('card').innerHTML=`<div class="it" style="border:2px solid var(--ac);margin-top:10px"><div class="mu">¿Es este artículo?</div><b style="font-size:16px">${esc(c)} · ${esc(a[0])}</b><div class="v" style="font-size:20px;color:var(--tx)">Debe decir: ${expT} ₡${fmt0(expP)}</div>${disc?`<small>Antes: ₡${fmt0(normal)}</small>`:''}${lee?`<small style="color:#d9a400">${esc(lee)}</small>`:''}<div class="mu" style="margin-top:6px">Compara con el rótulo:</div><div style="display:flex;gap:8px;margin-top:6px"><button class="s" data-cd="ok" type="button" style="flex:1;margin:0;padding:14px;font-size:18px;border-color:var(--ac);color:var(--ac)">✔ Está bien</button><button class="s" data-cd="bad" type="button" style="flex:1;margin:0;padding:14px;font-size:18px;border-color:var(--wr);color:var(--wr)">✖ Está mal</button></div><button class="s" data-cd="no" type="button" style="margin-top:8px">↺ No es este artículo, buscar de nuevo</button></div>`;
+  $('sug').innerHTML='';SUGK='';$('st').textContent='Confirma abajo si el rótulo está bien.';
+  try{$('card').scrollIntoView({block:'nearest',behavior:'smooth'});}catch(e){}
+}
+$('card').onclick=e=>{const b=e.target.closest('[data-cd]');if(!b||!CARD)return;const k=b.dataset.cd,c=CARD.c,a=SNAP[c];CARD=null;$('card').innerHTML='';
+  IGN[c]=Date.now()+(k==='no'?4000:6000);
+  if(k==='no'){$('st').textContent='Listo, busca de nuevo.';return;}
+  const rr=check(c,null,null);rr.probs=[];rr.look=false;rr.man=true;
+  if(k==='bad')rr.probs=['Marcado como incorrecto. Debe decir '+rr.expT+' ₡'+fmt0(rr.expP)];
+  add(rr);$('st').textContent=(k==='ok'?'✔ ':'✖ ')+c+' guardado. Apunta al siguiente rótulo.';};
 let SUGK='',SUGC=null;
 function showSug(r){
   const k=(r.cands||[]).join(',');if(k===SUGK)return;SUGK=k;SUGC=r;
@@ -105,17 +122,14 @@ function showSug(r){
   el.innerHTML='<div class="mu" style="margin-top:8px">No pude leer el código con seguridad. ¿Es alguno de estos? Toca el correcto:</div>'+r.cands.map(c=>`<button class="s" data-sg="${esc(c)}" type="button" style="text-align:left">${esc(c)} · ${esc(SNAP[c][0])} · ₡${fmt0(SNAP[c][2])}</button>`).join('');
 }
 $('sug').onclick=e=>{const b=e.target.closest('[data-sg]');if(!b||!SUGC)return;const c=b.dataset.sg,a=SNAP[c];
-  const lo=Math.min(a[1],a[2])*0.5,hi=Math.max(a[1],a[2])*2,x=(SUGC.nums||[]).find(y=>y.v>=lo&&y.v<=hi);
-  const rr=check(c,SUGC.tipo,x?x.v:null);if(!x){rr.probs=rr.probs.filter(z=>!/^Precio no leído/.test(z));rr.look=true;}add(rr);$('sug').innerHTML='';SUGK='';};
+  showCard(c,SUGC);};
 function frame(w){const v=$('v');if(!v.videoWidth)return null;const k=Math.min(1,w/v.videoWidth),c=document.createElement('canvas');c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);const g=c.getContext('2d');try{g.filter='grayscale(1) contrast(1.5)';}catch(e){}g.drawImage(v,0,0,c.width,c.height);return c;}
 async function tick(){
-  if(!ON||!W||BUSY)return;const c=frame(1500);if(!c){setTimeout(tick,500);return;}
+  if(!ON||!W||BUSY)return;if(CARD){setTimeout(tick,500);return;}const c=frame(1500);if(!c){setTimeout(tick,500);return;}
   BUSY=true;
   try{
     const t0=Date.now();const {data}=await W.recognize(c);const r=parse(data);NREAD++;$('dbg').textContent='Lecturas: '+NREAD+' · '+(Date.now()-t0)+' ms · vio: «'+String(data.text||'').replace(/\s+/g,' ').trim().slice(0,90)+'» · código: '+(r.codigo||'—')+' · precio: '+(r.precio||'—')+' · tipo: '+(r.tipo||'—');
-    if(r.codigo&&SNAP[r.codigo]){
-      const k=r.codigo+'|'+r.precio+'|'+(r.tipo||'');HITS=k===LAST?HITS+1:1;LAST=k;
-      if(HITS>=2){const rr=check(r.codigo,r.tipo,r.precio);if(r.precio==null){rr.probs=rr.probs.filter(x=>!/^Precio no leído/.test(x));rr.look=true;}add(rr);$('st').textContent='Leído: '+r.codigo+'. Apunta al siguiente rótulo.';HITS=0;LAST='';BUSY=false;setTimeout(tick,2500);return;}
+    if(r.codigo&&SNAP[r.codigo]&&!(IGN[r.codigo]>Date.now())){showCard(r.codigo,r);BUSY=false;setTimeout(tick,600);return;
     }else{HITS=0;showSug(r);$('st').textContent=r.cands&&r.cands.length?'Código dudoso: elige abajo el correcto.':'Buscando código y precio en el rótulo…';}
   }catch(e){}
   BUSY=false;if(ON)setTimeout(tick,600);
@@ -126,7 +140,7 @@ $('rd').onclick=async()=>{
   $('dbg').textContent='Leyendo…';const t0=Date.now();
   try{const {data}=await W.recognize(c);const r=parse(data);
     $('dbg').textContent='Leído en '+(Date.now()-t0)+' ms · vio: «'+String(data.text||'').replace(/\s+/g,' ').trim().slice(0,160)+'» · código: '+(r.codigo||'no encontrado')+' · precio: '+(r.precio||'no leído')+' · tipo: '+(r.tipo||'—');
-    if(r.codigo&&SNAP[r.codigo]){const rr=check(r.codigo,r.tipo,r.precio);if(r.precio==null){rr.probs=rr.probs.filter(x=>!/^Precio no leído/.test(x));rr.look=true;}add(rr);}else{SUGK='';showSug(r);}
+    if(r.codigo&&SNAP[r.codigo]){showCard(r.codigo,r);}else{SUGK='';showSug(r);}
   }catch(e){$('dbg').textContent='Error al leer: '+(e&&e.message||e);}
 };
 $('go').onclick=async()=>{
