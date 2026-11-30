@@ -62,21 +62,24 @@ function check(c,tipo,pr){
 }
 function add(r){RES=RES.filter(x=>x.c!==r.c);RES.unshift(r);render();try{navigator.vibrate&&navigator.vibrate(r.probs.length?[120,60,120]:60);}catch(e){}}
 function render(){
-  const ok=RES.filter(x=>!x.probs.length).length,bad=RES.length-ok;
-  $('sum').innerHTML=RES.length?`<span style="color:var(--ac)">✔ ${ok} correctos</span><span style="color:var(--wr)">✖ ${bad} con diferencias</span>`:'';
-  $('out').innerHTML=RES.map(x=>`<div class="it ${x.probs.length?'bad':'ok'}"><b>${esc(x.c)} · ${esc(x.name)}</b><div class="v">${x.probs.length?'✖ '+x.probs.map(esc).join(' · '):'✔ Correcto'}</div><small>Rótulo: ${esc(x.tipo||'sin tipo')} ₡${x.pr!=null?fmt0(x.pr):'?'} · Base: ${x.expT} ₡${fmt0(x.expP)}</small></div>`).join('');
+  const ok=RES.filter(x=>!x.probs.length&&!x.look).length,lk=RES.filter(x=>!x.probs.length&&x.look).length,bad=RES.filter(x=>x.probs.length).length;
+  $('sum').innerHTML=RES.length?`<span style="color:var(--ac)">✔ ${ok} correctos</span>${lk?`<span style="color:#d9a400">👁 ${lk} por verificar</span>`:''}<span style="color:var(--wr)">✖ ${bad} con diferencias</span>`:'';
+  $('out').innerHTML=RES.map(x=>`<div class="it ${x.probs.length?'bad':(x.look?'':'ok')}" ${!x.probs.length&&x.look?'style="border-color:#d9a400"':''}><b>${esc(x.c)} · ${esc(x.name)}</b><div class="v" ${!x.probs.length&&x.look?'style="color:#d9a400"':''}>${x.probs.length?'✖ '+x.probs.map(esc).join(' · '):(x.look?'👁 Verifica a ojo: el rótulo debe decir '+x.expT+' ₡'+fmt0(x.expP):'✔ Correcto')}</div><small>${x.look?'Código leído; el precio no se pudo leer solo. ':''}Rótulo: ${esc(x.tipo||'sin tipo')} ₡${x.pr!=null?fmt0(x.pr):'?'} · Base: ${x.expT} ₡${fmt0(x.expP)}</small></div>`).join('');
 }
 $('clr').onclick=()=>{RES=[];render();};
-$('mb').onclick=()=>{const m=$('mc').value.trim().split(/\s+/);const c=m[0].replace(/\D/g,'');const pr=m[1]?nn(m[1]):null;const r=SNAP[c]?check(c,null,pr):null;if(r){if(pr==null){r.probs=[];}add(r);}else $('st').textContent='Código '+c+' no está en la base.';$('mc').value='';};
+$('mb').onclick=()=>{const m=$('mc').value.trim().split(/\s+/);const c=m[0].replace(/\D/g,'');const pr=m[1]?nn(m[1]):null;const r=SNAP[c]?check(c,null,pr):null;if(r){if(pr==null){r.probs=[];r.look=true;}add(r);}else $('st').textContent='Código '+c+' no está en la base.';$('mc').value='';};
 let W=null,ON=false,BUSY=false,LAST='',HITS=0,STREAM=null;
 function parse(d){
   let words=d.words;if(!words&&d.blocks){words=[];d.blocks.forEach(b=>b.paragraphs.forEach(p=>p.lines.forEach(l=>l.words.forEach(w=>words.push(w)))));}
   words=words||[];const txt=(d.text||'').toUpperCase();
   const tipo=/BOMBAZ/.test(txt)?'BOMBAZO':/OFERT/.test(txt)?'OFERTA':null;
-  let precio=null,h=0;
-  words.forEach(w=>{const t=(w.text||'').replace(/[^\d.,]/g,'');if(/^\d{1,3}([.,]\d{3})+$/.test(t)){const hh=w.bbox.y1-w.bbox.y0;if(hh>h){h=hh;precio=nn(t);}}});
   let codigo=null;const m=txt.match(/C[OÓ0]D[A-ZÓ.]*\s*[:.]?\s*(\d{4,6})/);if(m)codigo=m[1];
   if(!codigo){for(const w of words){const t=(w.text||'');if(/^\d{4,6}$/.test(t)&&SNAP[t]){codigo=t;break;}}}
+  /* números leídos con separador de miles (precios o cuotas), del más alto al más bajo */
+  const nums=[];words.forEach(w=>{const t=(w.text||'').replace(/[^\d.,]/g,'');if(/^\d{1,3}([.,]\d{3})+$/.test(t)||/^\d{5,7}$/.test(t)){const v=nn(t);if(v&&String(v)!==codigo)nums.push({v,h:w.bbox?w.bbox.y1-w.bbox.y0:0});}});
+  nums.sort((a,b)=>b.h-a.h);
+  let precio=null;const a=codigo&&SNAP[codigo];
+  if(a){const lo=Math.min(a[1],a[2])*0.5,hi=Math.max(a[1],a[2])*2;const c=nums.find(x=>x.v>=lo&&x.v<=hi);if(c)precio=c.v;}
   return {tipo,precio,codigo};
 }
 function frame(w){const v=$('v');if(!v.videoWidth)return null;const k=Math.min(1,w/v.videoWidth),c=document.createElement('canvas');c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);return c;}
@@ -85,9 +88,9 @@ async function tick(){
   BUSY=true;
   try{
     const {data}=await W.recognize(c);const r=parse(data);
-    if(r.codigo&&SNAP[r.codigo]&&r.precio){
+    if(r.codigo&&SNAP[r.codigo]){
       const k=r.codigo+'|'+r.precio+'|'+(r.tipo||'');HITS=k===LAST?HITS+1:1;LAST=k;
-      if(HITS>=2){add(check(r.codigo,r.tipo,r.precio));$('st').textContent='Leído: '+r.codigo+'. Apunta al siguiente rótulo.';HITS=0;LAST='';BUSY=false;setTimeout(tick,2500);return;}
+      if(HITS>=2){const rr=check(r.codigo,r.tipo,r.precio);if(r.precio==null){rr.probs=rr.probs.filter(x=>!/^Precio no leído/.test(x));rr.look=true;}add(rr);$('st').textContent='Leído: '+r.codigo+'. Apunta al siguiente rótulo.';HITS=0;LAST='';BUSY=false;setTimeout(tick,2500);return;}
     }else{HITS=0;$('st').textContent='Buscando código y precio en el rótulo…';}
   }catch(e){}
   BUSY=false;if(ON)setTimeout(tick,600);
@@ -102,7 +105,7 @@ $('go').onclick=async()=>{
   try{
     await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s);});
     W=await Tesseract.createWorker('eng',1,{workerPath:'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int'});
-    $('st').textContent='Listo. Apunta al rótulo.';tick();
+    try{await W.setParameters({tessedit_pageseg_mode:'11'});}catch(e){}$('st').textContent='Listo. Apunta al rótulo.';tick();
   }catch(e){$('st').textContent='No cargó el lector automático (¿sin internet?). Puedes escribir el código y precio a mano abajo.';}
 };
 </script></body></html>
