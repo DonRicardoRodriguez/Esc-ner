@@ -13,12 +13,13 @@ video{width:100%;max-height:46vh;object-fit:cover;border-radius:12px;background:
 .sum{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}.sum span{padding:6px 10px;border-radius:999px;border:1px solid var(--bd);background:var(--card);font-weight:700;font-size:13px}
 .man{display:flex;gap:8px;margin-top:10px}.man input{flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font-size:16px}.man button{padding:0 16px;border-radius:10px;border:1px solid var(--ac);background:var(--card);color:var(--ac);font-weight:700}
 </style></head><body>
-<h1 id="ttl" style="-webkit-user-select:none;user-select:none">Escáner de rótulos</h1><div class="mu" id="snapd"></div>
+<h1 id="ttl" style="-webkit-user-select:none;user-select:none">Escáner de rótulos</h1><div class="mu" id="snapd"></div><div class="mu" style="font-size:11px">v4</div>
 <div class="man" id="kbox"><input type="password" id="kin" autocomplete="off" placeholder="Clave para ver los precios"><button class="s" id="kgo" type="button" style="margin:0;width:auto;padding:10px 14px">Desbloquear</button></div>
 <button class="s" id="klk" type="button" style="display:none">🔒 Bloquear y borrar precios de la memoria</button>
 <button class="p" id="go" type="button">🎥 Iniciar cámara</button>
 <video id="v" playsinline muted autoplay></video>
 <div id="st">Toca "Iniciar cámara" y apunta al rótulo (de frente, con buena luz).</div>
+<div class="mu" id="dbg" style="margin-top:4px;word-break:break-word"></div><button class="s" id="rd" type="button">🔎 Leer ahora y mostrar lo que ve</button>
 <div class="man"><input id="mc" inputmode="numeric" placeholder="Código y precio a mano: ej. 19149"><button id="mb" type="button">Ver</button></div>
 <button class="s" id="clr" type="button">Limpiar lista</button>
 <div id="sum" class="sum"></div><div id="out"></div>
@@ -68,7 +69,7 @@ function render(){
 }
 $('clr').onclick=()=>{RES=[];render();};
 $('mb').onclick=()=>{const m=$('mc').value.trim().split(/\s+/);const c=m[0].replace(/\D/g,'');const pr=m[1]?nn(m[1]):null;const r=SNAP[c]?check(c,null,pr):null;if(r){if(pr==null){r.probs=[];r.look=true;}add(r);}else $('st').textContent='Código '+c+' no está en la base.';$('mc').value='';};
-let W=null,ON=false,BUSY=false,LAST='',HITS=0,STREAM=null;
+let W=null,ON=false,BUSY=false,LAST='',HITS=0,STREAM=null,NREAD=0;
 function parse(d){
   let words=d.words;if(!words&&d.blocks){words=[];d.blocks.forEach(b=>b.paragraphs.forEach(p=>p.lines.forEach(l=>l.words.forEach(w=>words.push(w)))));}
   words=words||[];const txt=(d.text||'').toUpperCase();
@@ -87,7 +88,7 @@ async function tick(){
   if(!ON||!W||BUSY)return;const c=frame(1100);if(!c){setTimeout(tick,500);return;}
   BUSY=true;
   try{
-    const {data}=await W.recognize(c);const r=parse(data);
+    const t0=Date.now();const {data}=await W.recognize(c);const r=parse(data);NREAD++;$('dbg').textContent='Lecturas: '+NREAD+' · '+(Date.now()-t0)+' ms · vio: «'+String(data.text||'').replace(/\s+/g,' ').trim().slice(0,90)+'» · código: '+(r.codigo||'—')+' · precio: '+(r.precio||'—')+' · tipo: '+(r.tipo||'—');
     if(r.codigo&&SNAP[r.codigo]){
       const k=r.codigo+'|'+r.precio+'|'+(r.tipo||'');HITS=k===LAST?HITS+1:1;LAST=k;
       if(HITS>=2){const rr=check(r.codigo,r.tipo,r.precio);if(r.precio==null){rr.probs=rr.probs.filter(x=>!/^Precio no leído/.test(x));rr.look=true;}add(rr);$('st').textContent='Leído: '+r.codigo+'. Apunta al siguiente rótulo.';HITS=0;LAST='';BUSY=false;setTimeout(tick,2500);return;}
@@ -95,6 +96,15 @@ async function tick(){
   }catch(e){}
   BUSY=false;if(ON)setTimeout(tick,600);
 }
+$('rd').onclick=async()=>{
+  if(!W){$('dbg').textContent='El lector todavía no está cargado. Inicia la cámara y espera "Listo".';return;}
+  const c=frame(1600);if(!c){$('dbg').textContent='No hay imagen de la cámara. Toca Iniciar cámara primero.';return;}
+  $('dbg').textContent='Leyendo…';const t0=Date.now();
+  try{const {data}=await W.recognize(c);const r=parse(data);
+    $('dbg').textContent='Leído en '+(Date.now()-t0)+' ms · vio: «'+String(data.text||'').replace(/\s+/g,' ').trim().slice(0,160)+'» · código: '+(r.codigo||'no encontrado')+' · precio: '+(r.precio||'no leído')+' · tipo: '+(r.tipo||'—');
+    if(r.codigo&&SNAP[r.codigo]){const rr=check(r.codigo,r.tipo,r.precio);if(r.precio==null){rr.probs=rr.probs.filter(x=>!/^Precio no leído/.test(x));rr.look=true;}add(rr);}
+  }catch(e){$('dbg').textContent='Error al leer: '+(e&&e.message||e);}
+};
 $('go').onclick=async()=>{
   if(ON){ON=false;if(STREAM)STREAM.getTracks().forEach(t=>t.stop());$('v').style.display='none';$('go').textContent='🎥 Iniciar cámara';return;}
   try{STREAM=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920}},audio:false});}
@@ -104,7 +114,7 @@ $('go').onclick=async()=>{
   $('st').textContent='Cargando lector de texto (necesita internet, unos segundos)…';
   try{
     await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s);});
-    W=await Tesseract.createWorker('eng',1,{workerPath:'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int'});
+    W=await Tesseract.createWorker('eng',1,{logger:m=>{if(m&&m.status)$('dbg').textContent='Lector: '+m.status+(m.progress!=null?' '+Math.round(m.progress*100)+'%':'');},workerPath:'https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng/4.0.0_best_int'});
     try{await W.setParameters({tessedit_pageseg_mode:'11'});}catch(e){}$('st').textContent='Listo. Apunta al rótulo.';tick();
   }catch(e){$('st').textContent='No cargó el lector automático (¿sin internet?). Puedes escribir el código y precio a mano abajo.';}
 };
